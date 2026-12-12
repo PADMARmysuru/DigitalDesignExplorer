@@ -813,3 +813,22 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();
+
+/* ---------- Website statistics (GoatCounter) ----------
+   Counts page visits on every page that loads common.js.
+   No cookies and no personal data about students.
+   Dashboard: https://dde-gsss.goatcounter.com
+   If you chose a different GoatCounter code, change "dde-gsss" below. */
+(function () {
+  'use strict';
+  var GOAT_CODE = 'dde-gsss';
+  try {
+    if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol === 'file:') return;   // do not count your own testing
+    if (document.querySelector('script[data-goatcounter]')) return;                                  // already added
+    var s = document.createElement('script');
+    s.async = true;
+    s.src = 'https://gc.zgo.at/count.js';
+    s.setAttribute('data-goatcounter', 'https://' + GOAT_CODE + '.goatcounter.com/count');
+    document.head.appendChild(s);
+  } catch (e) { /* statistics must never break the page */ }
+})();
