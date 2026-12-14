@@ -646,10 +646,26 @@
 
   /* ---------- Certificate ---------- */
   function fnv(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ('00000000' + (h >>> 0).toString(16).toUpperCase()).slice(-8); }
-  function instructorFor(n, section) {
+  /* Section as A / B / C even when the student typed it differently ("B SEC", "C-SECTION", "'C'SEC", "3A"...).
+     If nothing usable was typed, the 2025 batch USN decides it (official III Sem list 2026-27):
+     EC001–EC061 and EC184 → A, EC062–EC123 → B, EC124–EC183 → C. */
+  function sectionOf(section, usn) {
+    var t = String(section || '').toUpperCase().replace(/SEC(TION)?/g, ' ').replace(/[^A-Z0-9]+/g, ' ').trim();
+    var m = t.match(/(?:^|[ 0-9])([ABC])(?:$| )/) || t.match(/^([ABC])$/);
+    if (m) return m[1];
+    var u = String(usn || '').toUpperCase().match(/^4GW25EC(\d{3})$/);
+    if (u) {
+      var k = +u[1];
+      if ((k >= 1 && k <= 61) || k === 184) return 'A';
+      if (k >= 62 && k <= 123) return 'B';
+      if (k >= 124 && k <= 183) return 'C';
+    }
+    return '';
+  }
+  function instructorFor(n, section, usn) {
     // Levels 1, 2 and 3: section-wise instructor (A: Lalitha K, B: Manjula G, C and others: Padma R)
     if (n >= 1 && n <= 3) {
-      var s = String(section || '').trim().toUpperCase();
+      var s = sectionOf(section, usn);
       if (s === 'A') return 'Mrs. Lalitha K';
       if (s === 'B') return 'Dr. Manjula G';
     }
@@ -723,7 +739,7 @@
     var date = dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
     // Level 5 keeps the ID formula it already used; other levels use the same method
     var cid = 'DDE-L' + n + '-' + (n === 5 ? fnv(name.toUpperCase() + '|' + usn + '|' + dateRaw) : fnv(name.toUpperCase() + '|' + usn + '|L' + n));
-    var instructor = instructorFor(n, st.section);
+    var instructor = instructorFor(n, st.section, usn);
     root.innerHTML =
       '<div class="dde-cert-page">' +
       '<div class="dde-cert-bar"><div class="dde-cert-status">🏆 Certificate Available<small>You have completed every requirement of Level ' + n + '. Print it or save it as a PDF.</small></div>' +
@@ -737,7 +753,7 @@
       '<h1 class="dde-cert-title">Certificate<em>of Completion</em></h1><div class="dde-cert-rule"></div>' +
       '<p class="dde-cert-lead">This is to certify that</p>' +
       '<p class="dde-cert-name">' + esc(name) + '</p>' +
-      '<p class="dde-cert-usn">USN: ' + esc(usn) + (st.section ? ' &nbsp;•&nbsp; Section ' + esc(String(st.section).trim().toUpperCase()) : '') + (st.semester ? ' &nbsp;•&nbsp; Semester ' + esc(st.semester) : '') + '</p>' +
+      '<p class="dde-cert-usn">USN: ' + esc(usn) + (sectionOf(st.section, usn) ? ' &nbsp;•&nbsp; Section ' + sectionOf(st.section, usn) : '') + (st.semester ? ' &nbsp;•&nbsp; Semester ' + esc(st.semester) : '') + '</p>' +
       '<p class="dde-cert-lead">has successfully completed the course</p>' +
       '<p class="dde-cert-course">Level ' + n + ' – ' + esc(L.title) + '</p>' +
       '<p class="dde-cert-desc">of the Digital Design Explorer interactive learning programme, ' + DESCRIPTIONS[n] + '.</p>' +
