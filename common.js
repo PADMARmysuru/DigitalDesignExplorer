@@ -647,8 +647,8 @@
   /* ---------- Certificate ---------- */
   function fnv(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ('00000000' + (h >>> 0).toString(16).toUpperCase()).slice(-8); }
   function instructorFor(n, section) {
-    // Level 1 keeps its existing section-wise instructor rule
-    if (n === 1) {
+    // Levels 1, 2 and 3: section-wise instructor (A: Lalitha K, B: Manjula G, C and others: Padma R)
+    if (n >= 1 && n <= 3) {
       var s = String(section || '').trim().toUpperCase();
       if (s === 'A') return 'Mrs. Lalitha K';
       if (s === 'B') return 'Dr. Manjula G';
