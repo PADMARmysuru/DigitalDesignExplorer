@@ -106,7 +106,7 @@ grant execute on function public.dde_teacher_login(text, text) to anon, authenti
 grant execute on function public.dde_teacher_me(text)          to anon, authenticated;
 
 -- 5) YOUR teacher account – change the three values, then run the whole file
-select public.dde_admin_set_teacher('padmar@gsss.edu.in', 'Mrs. Padma R', 'Sidiksha@2019');
+select public.dde_admin_set_teacher('padmar@gsss.edu.in', 'Mrs. Padma R', 'CHANGE-THIS-PASSWORD');
 
 notify pgrst, 'reload schema';
 

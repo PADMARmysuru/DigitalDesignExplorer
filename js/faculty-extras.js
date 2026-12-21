@@ -18,6 +18,7 @@
   function tab(name) {
     Array.prototype.forEach.call(document.querySelectorAll('.fx-tab'), function (b) { b.classList.toggle('is-on', b.getAttribute('data-tab') === name); });
     $('tdbMain').hidden = name !== 'progress'; $('fxPartB').hidden = name !== 'partb'; $('fxCap').hidden = name !== 'capstone';
+    if ($('fxReset')) $('fxReset').hidden = name !== 'reset';
     try { sessionStorage.setItem('ddeFacultyTab', name); } catch (e) {}
     if (name === 'partb') loadPartB(); if (name === 'capstone') loadCap();
   }
@@ -200,11 +201,78 @@
     });
   }
 
+  /* ---------- Reset a student's password (server: dde_teacher_find_student / dde_teacher_reset_student) ---------- */
+  var rs = { student: null };
+  function genPw() {
+    var a = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789', out = 'Dde-', buf = new Uint32Array(6);
+    (window.crypto || window.msCrypto).getRandomValues(buf);
+    for (var i = 0; i < 6; i++) out += a.charAt(buf[i] % a.length);
+    return out;
+  }
+  function when2(v) { if (!v) return '–'; var d = new Date(v); return isNaN(d) ? '–' : d.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+  function buildReset() {
+    if (!$('fxReset')) return;
+    $('fxReset').innerHTML = '<div class="dde-card" style="margin-top:18px"><h2 style="margin:0 0 6px;color:var(--dde-navy);font-size:1.15rem">🔐 Reset Student Password</h2>' +
+      '<p class="sub" style="margin:0 0 12px">For a student who forgot her password. Her registration, progress and certificates are kept; she is signed out on other devices.</p>' +
+      '<div class="tdb-filters"><div><label for="rsUsn">Student USN</label><input type="text" id="rsUsn" placeholder="4GW25EC048" autocomplete="off" style="text-transform:uppercase"></div>' +
+      '<div style="align-self:end"><button type="button" class="dde-btn" id="rsFind">🔍 Find student</button></div></div>' +
+      '<div class="tdb-msg" id="rsMsg" role="status"></div><div id="rsBox"></div></div>';
+    $('rsFind').addEventListener('click', findStudent);
+    $('rsUsn').addEventListener('keydown', function (e) { if (e.key === 'Enter') findStudent(); });
+  }
+  function findStudent() {
+    var usn = ($('rsUsn').value || '').trim().toUpperCase();
+    $('rsBox').innerHTML = ''; rs.student = null;
+    if (!/^4GW\d{2}EC\d{3}$/.test(usn)) { note($('rsMsg'), 'bad', 'Enter a USN like 4GW25EC048.'); return; }
+    note($('rsMsg'), '', ''); $('rsFind').disabled = true;
+    rpc('dde_teacher_find_student', { p_usn: usn }).then(function (r) {
+      $('rsFind').disabled = false;
+      if (!guard(r)) return;
+      if (!r || !r.ok) { note($('rsMsg'), 'bad', r && r.error === 'not_registered' ? usn + ' is not registered. The student should register on the Login page.' : 'Could not find the student (' + ((r && r.error) || 'error') + ').'); return; }
+      var s = rs.student = r.student;
+      $('rsBox').innerHTML = '<dl class="tdb-kv" style="margin:14px 0"><dt>Name</dt><dd><b>' + esc(s.name) + '</b></dd><dt>USN</dt><dd>' + esc(s.usn) + '</dd>' +
+        '<dt>Registered e-mail</dt><dd>' + esc(s.email || '–') + '</dd><dt>Section</dt><dd>' + esc(s.section || '–') + '</dd>' +
+        '<dt>Registered on</dt><dd>' + when2(s.registered) + '</dd><dt>Last login</dt><dd>' + when2(s.last_login) + '</dd>' +
+        (s.password_reset_at ? '<dt>Last reset</dt><dd>' + when2(s.password_reset_at) + (s.password_reset_by ? ' by ' + esc(s.password_reset_by) : '') + '</dd>' : '') + '</dl>' +
+        '<p class="sub" style="margin:0 0 10px">⚠️ Check that this is the student who asked (name and e-mail) before resetting.</p>' +
+        '<div class="tdb-filters"><div><label for="rsPw">New password (at least 6 characters)</label><input type="text" id="rsPw" autocomplete="off"></div>' +
+        '<div style="align-self:end;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="dde-btn is-ghost" id="rsGen">🎲 Suggest</button>' +
+        '<button type="button" class="dde-btn" id="rsGo">🔐 Reset password</button></div></div><div id="rsDone"></div>';
+      $('rsPw').value = genPw();
+      $('rsGen').addEventListener('click', function () { $('rsPw').value = genPw(); });
+      $('rsGo').addEventListener('click', doReset);
+    }, function () { $('rsFind').disabled = false; note($('rsMsg'), 'bad', 'Could not reach the server.'); });
+  }
+  function doReset() {
+    var s = rs.student, pw = $('rsPw').value || '';
+    if (!s) return;
+    if (pw.length < 6) { note($('rsMsg'), 'bad', 'The new password must have at least 6 characters.'); return; }
+    if (!window.confirm('Reset the password of ' + s.name + ' (' + s.usn + ')?')) return;
+    $('rsGo').disabled = true;
+    rpc('dde_teacher_reset_student', { p_usn: s.usn, p_new_password: pw }).then(function (r) {
+      $('rsGo').disabled = false;
+      if (!guard(r)) return;
+      if (!r || !r.ok) { note($('rsMsg'), 'bad', 'Reset failed (' + ((r && r.error) || 'error') + ').'); return; }
+      note($('rsMsg'), 'ok', '✅ Password reset for ' + s.name + ' (' + s.usn + ').');
+      var txt = 'Dear ' + s.name + ',\n\nYour Digital Design Explorer login has been reset. Your progress is safe.\n\nUSN: ' + s.usn +
+        '\nEmail: ' + (s.email || '(the email you registered with)') + '\nPassword: ' + pw +
+        '\n\nWebsite: https://padmarmysuru.github.io/DigitalDesignExplorer/';
+      $('rsDone').innerHTML = '<label for="rsTxt" style="display:block;margin-top:14px;font-weight:700">Message for the student (copy and send):</label>' +
+        '<textarea id="rsTxt" rows="9" style="width:100%;font:inherit;padding:10px;border-radius:10px;border:1px solid var(--dde-line)" readonly></textarea>' +
+        '<button type="button" class="dde-btn is-ghost" id="rsCopy" style="margin-top:8px">📋 Copy message</button>';
+      $('rsTxt').value = txt;
+      $('rsCopy').addEventListener('click', function () {
+        var t = $('rsTxt'); t.select();
+        (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(function () { $('rsCopy').textContent = '✅ Copied'; }, function () { document.execCommand('copy'); $('rsCopy').textContent = '✅ Copied'; });
+      });
+    }, function () { $('rsGo').disabled = false; note($('rsMsg'), 'bad', 'Could not reach the server.'); });
+  }
+
   window.DDEFaculty = {
     init: function (opts) {
       o = opts; if (this.started || !$('fxTabs') || !window.DDEProgress || !C) return;
       this.started = true;
-      buildPartB(); buildCap();
+      buildPartB(); buildCap(); buildReset();
       $('fxTabs').hidden = false;
       Array.prototype.forEach.call(document.querySelectorAll('.fx-tab'), function (b) { b.addEventListener('click', function () { tab(b.getAttribute('data-tab')); }); });
       var t = null; try { t = sessionStorage.getItem('ddeFacultyTab'); } catch (e) {}
