@@ -1,4 +1,3 @@
-```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -230,7 +229,16 @@ header p{margin:7px 0 0}
     cursor:move;
     user-select:none;
     z-index:10;
+    touch-action:none;              /* phones: moving a gate must not scroll the page */
 }
+.gate-node.gate-selected{
+    outline:3px dashed #e53935;
+    outline-offset:4px;
+    border-radius:10px;
+}
+.terminal, .gate-input-terminal, .gate-output-terminal, .input-terminal, #outputTerminal{ touch-action:none; }
+.gate-item{ cursor:pointer; touch-action:manipulation; }
+.gate-item:active{ transform:scale(0.97); }
 
 .gate-node svg{
     width:130px;
@@ -351,6 +359,16 @@ th{
     .workspace{
         grid-template-columns:1fr;
     }
+    /* phones: compact gate list (4 per row) so the canvas is close below it */
+    .toolbox{
+        display:grid;
+        grid-template-columns:repeat(4,1fr);
+        gap:6px;
+        padding:10px;
+    }
+    .toolbox h3{ grid-column:1/-1; margin:0 0 4px; font-size:1rem; }
+    .gate-item{ margin:0; padding:4px 2px; font-size:.8rem; }
+    .gate-item svg{ max-width:100%; height:34px; }
 }
 </style>
 </head>
@@ -402,17 +420,17 @@ th{
 
         <b>How to construct:</b><br>
 
-        Drag gates into the canvas and arrange them freely.<br>
+        <b>Tap</b> a gate in the list to add it to the canvas (on a computer you can also drag it). Drag a gate to move it.<br>
 
-        Click a gate's <b>output terminal</b> → move to the required
-        <b>input terminal</b> → click to connect.<br>
+        Tap/click a gate's <b>output terminal</b> (or input A/B/C) → then tap the required
+        <b>input terminal</b> (or Y) to connect.<br>
 
-        Click a wire to <b>select</b> it.
-        Click the selected wire again to <b>deselect</b> it.<br>
+        Tap a wire or a gate to <b>select</b> it (tap again to deselect), then press
+        <b>❌ Delete Selected</b> to remove it.<br>
 
         Press <b>ESC</b> to cancel an unfinished wire or deselect a selected wire.<br>
 
-        Click an existing selected wire to <b>delete</b> it.
+        On a phone, scroll the canvas sideways to reach output <b>Y</b>.
     </div>
 
 
@@ -612,6 +630,11 @@ th{
         <button class="success"
                 onclick="checkCircuit()">
             ✓ Check Circuit
+        </button>
+
+        <button class="warning"
+                onclick="deleteSelected()">
+            ❌ Delete Selected
         </button>
 
         <button class="warning"
@@ -850,7 +873,31 @@ function loadProblem(){
    DRAG GATES FROM TOOLBOX
 ========================================================= */
 
+/* Tap / click a gate in the toolbox: add it to the canvas (works on phones,
+   where drag-and-drop from the toolbox is not supported). */
+/* first free slot on a grid (columns 200 px apart, rows 125 px apart), so gates never overlap */
+function ddeAddGateByTap(type){
+    const cols = [100, 300, 500, 700, 900], rows = [25, 150, 275, 400];
+    const taken = Array.from(document.querySelectorAll(".gate-node")).map(g => [parseFloat(g.style.left)||0, parseFloat(g.style.top)||0]);
+    for (let c = 0; c < cols.length; c++) {
+        for (let r = 0; r < rows.length; r++) {
+            const x = cols[c], y = rows[r];
+            if (!taken.some(t => Math.abs(t[0]-x) < 170 && Math.abs(t[1]-y) < 110)) {
+                createGate(type, x, y);
+                const g = document.querySelector(".gate-node:last-of-type") || null;
+                const cont = canvas.parentElement;
+                if (cont && cont.scrollWidth > cont.clientWidth) cont.scrollLeft = Math.max(0, x - 60);
+                if (canvas.scrollIntoView) canvas.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                return;
+            }
+        }
+    }
+    createGate(type, 500, 250);   /* canvas full: drop in the middle */
+}
+
 document.querySelectorAll(".gate-item").forEach(item => {
+
+    item.addEventListener("click", () => ddeAddGateByTap(item.dataset.type));
 
     item.addEventListener("dragstart", e => {
 
@@ -1127,6 +1174,7 @@ function makeGateMovable(gate){
     let moving = false;
     let offsetX = 0;
     let offsetY = 0;
+    let startX = 0, startY = 0, moved = false;
 
     gate.addEventListener("pointerdown",e=>{
 
@@ -1135,6 +1183,8 @@ function makeGateMovable(gate){
         )) return;
 
         moving = true;
+        moved = false;
+        startX = e.clientX; startY = e.clientY;
 
         const rect =
             gate.getBoundingClientRect();
@@ -1153,6 +1203,9 @@ function makeGateMovable(gate){
     gate.addEventListener("pointermove",e=>{
 
         if(!moving) return;
+
+        if(Math.abs(e.clientX-startX) + Math.abs(e.clientY-startY) > 6) moved = true;
+        if(!moved) return;
 
         const rect =
             canvas.getBoundingClientRect();
@@ -1181,8 +1234,16 @@ function makeGateMovable(gate){
 
 
     gate.addEventListener("pointerup",e=>{
+        if(moving && !moved && !wiringFrom){
+            /* a tap (no movement) selects / deselects the gate */
+            const on = !gate.classList.contains("gate-selected");
+            document.querySelectorAll(".gate-node.gate-selected").forEach(g=>g.classList.remove("gate-selected"));
+            deselectWire();
+            if(on) gate.classList.add("gate-selected");
+        }
         moving=false;
     });
+    gate.addEventListener("pointercancel",()=>{ moving=false; });
 
 }
 
@@ -1764,6 +1825,35 @@ function clearCircuitWithoutMessage(){
 
     drawAllWires();
 
+}
+
+
+/* Delete the selected wire or the selected gate (with its wires) – works without a keyboard */
+function deleteSelected(){
+
+    if(selectedWire){
+        const index = Number(selectedWire.dataset.index);
+        if(!Number.isNaN(index)) connections.splice(index,1);
+        selectedWire = null;
+        drawAllWires();
+        hideMessage();
+        return;
+    }
+
+    const g = document.querySelector(".gate-node.gate-selected");
+    if(g){
+        const id = g.id;
+        connections = connections.filter(c =>
+            !((c.from.type==="gate" && c.from.gateId===id) ||
+              (c.to.type==="gate" && c.to.gateId===id)));
+        gates = gates.filter(x => x.id !== id);
+        g.remove();
+        drawAllWires();
+        hideMessage();
+        return;
+    }
+
+    showMessage("Tap a wire or a gate first to select it, then press ❌ Delete Selected.","error");
 }
 
 
@@ -2412,4 +2502,3 @@ loadProblem();
 
 </body>
 </html>
-```
